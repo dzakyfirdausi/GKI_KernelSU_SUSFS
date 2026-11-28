@@ -49,10 +49,10 @@ runs:
             echo "$dir/${monthly}.patch"
           fi
         }
-        elif [[ ${{ inputs.version }} == "android16-6.12" || ${{ inputs.version }} == "android17-6.18" ]]; then
+        if [[ "${{ inputs.version }}" == "android16-6.12" || "${{ inputs.version }}" == "android17-6.18" ]]; then
           echo "[-] BBRv3 patch skipped for ${{ inputs.version }} (no zero-drift port on this branch)"
           exit 0
-        elif [[ ${{ inputs.version }} == "android15-6.6" ]]; then
+        elif [[ "${{ inputs.version }}" == "android15-6.6" ]]; then
           patch -p1 < "$(pick "$KP" 0001-net-tcp-backport-BBRv3-to-android15-6.6)"
         elif [[ ${{ inputs.version }} == "android14-6.1" ]]; then
           patch -p1 < "$(pick "$KP" 0001-net-tcp-backport-BBRv3-to-android14-6.1)"
@@ -95,10 +95,7 @@ runs:
           "${{ github.action_path }}/bbrv3.fragment" \
           --dest wild_defconfig.fragment --label bbrv3
         if grep -qs 'config DEFAULT_BBR3' net/ipv4/Kconfig; then
-          python3 "${{ github.workspace }}/.github/scripts/append_fragment.py" - \
-            --dest wild_defconfig.fragment --label bbrv3-default <<'EOF'
-        # CONFIG_DEFAULT_BBR is not set
-        CONFIG_DEFAULT_BBR3=y
-        CONFIG_DEFAULT_TCP_CONG="bbr3"
-        EOF
+          python3 "${{ github.workspace }}/.github/scripts/append_fragment.py" \
+            "${{ github.action_path }}/bbrv3-default.fragment" \
+            --dest wild_defconfig.fragment --label bbrv3-default
         fi

@@ -1,0 +1,4 @@
+# Promote BBRv3 to the default TCP congestion control when declared in Kconfig
+# CONFIG_DEFAULT_BBR is not set
+CONFIG_DEFAULT_BBR3=y
+CONFIG_DEFAULT_TCP_CONG="bbr3"
