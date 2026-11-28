@@ -71,6 +71,16 @@ on:
         required: false
         type: boolean
         default: false
+      relax_kmi:
+        description: "Relax KMI symbol trimming and unsigned-module import restrictions"
+        required: false
+        type: boolean
+        default: false
+      lto_mode:
+        description: "Clang LTO mode: thin (default) or full"
+        required: false
+        type: string
+        default: "thin"
       page_size:
         description: "ARM64 page size: 4k (default) or 16k (Kleaf --page_size)"
         required: false
@@ -365,6 +375,29 @@ jobs:
         with:
           kernel_version: ${{ inputs.kernel_version }}
 
+      - name: Apply BORE Scheduler
+        if: contains(inputs.feature_set, 'BORE')
+        uses: ./.github/actions/bore
+        with:
+          version: ${{ inputs.version }}
+          kernel_version: ${{ inputs.kernel_version }}
+
+      - name: Apply Unisoc GKI 5.15 Optimizations
+        if: contains(inputs.feature_set, 'UnisocOpt')
+        uses: ./.github/actions/unisoc-515-opt
+        with:
+          version: ${{ inputs.version }}
+          kernel_version: ${{ inputs.kernel_version }}
+
+      - name: Apply BBRv3 Patches
+        if: contains(inputs.feature_set, 'BBRv3')
+        uses: ./.github/actions/bbrv3
+        with:
+          os_patch_level: ${{ inputs.os_patch_level }}
+          version: ${{ inputs.version }}
+          kernel_version: ${{ inputs.kernel_version }}
+          sublevel: ${{ steps.extract.outputs.sublevel }}
+
       - name: Setup Misc Configs
         # Gateable now: this is a baseline, not a requirement. Features that do need
         # overlayfs or tmpfs xattr carry those configs in their own fragments.
@@ -418,6 +451,12 @@ jobs:
       - name: Remove Protected Exports
         uses: ./.github/actions/remove-protected-exports
 
+      - name: Relax KMI Enforcement
+        if: ${{ inputs.relax_kmi == true || contains(inputs.feature_set, 'RelaxKMI') }}
+        uses: ./.github/actions/relax-kmi
+        with:
+          enabled: true
+
       - name: Clean Kernel Flags
         uses: ./.github/actions/clean-kernel-flags
 
@@ -452,6 +491,7 @@ jobs:
         with:
           version: ${{ inputs.version }}
           page_size: ${{ inputs.page_size }}
+          lto_mode: ${{ inputs.lto_mode }}
 
       - name: ABI gate
         # Compares Module.symvers CRCs against the stock ABI of the tree that was

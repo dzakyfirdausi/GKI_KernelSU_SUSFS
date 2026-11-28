@@ -118,6 +118,22 @@ on:
         description: 'Misc baseline: OVERLAY_FS, TMPFS_XATTR/POSIX_ACL, KALLSYMS_ALL'
         type: boolean
         default: true
+      use_unisoc_opt:
+        description: "Unisoc GKI 5.15 Suite: MGLRU on, ZRAM/F2FS/ARM64 SIMD, DSU/EAS, s2idle + Full LTO"
+        type: boolean
+        default: false
+      use_bore:
+        description: "BORE CPU Scheduler (KMI-safe burst responsiveness for 5.10/5.15/6.1)"
+        type: boolean
+        default: false
+      use_bbrv3:
+        description: "BBRv3 TCP Congestion Control (KABI-safe + default bbr3)"
+        type: boolean
+        default: false
+      relax_kmi:
+        description: "Relax KMI symbol trimming/protection for OEM/Unisoc vendor .ko modules"
+        type: boolean
+        default: false
       test_release_notes:
         description: "Render release notes preview only (skip all builds + release)"
         type: boolean
@@ -549,6 +565,7 @@ jobs:
             F_SUSFS=true;  F_NOMOUNT=true; F_BBG=true;  F_NET=true
             F_DS=true;     F_USBA=true;    F_NTSYNC=true; F_PTRACE=true; F_UNICODE=true
             F_PERF=false; F_MISC=true
+            F_UNISOC=false; F_BORE=false; F_BBRV3=false; F_RELAXKMI=false
           else
             F_SUSFS="${{ inputs.use_susfs }}";   F_NOMOUNT="${{ inputs.use_nomount }}"
             F_BBG="${{ inputs.use_bbg }}";        F_NET="${{ inputs.use_net }}"
@@ -556,6 +573,8 @@ jobs:
             F_NTSYNC="${{ inputs.use_ntsync }}"
             F_PTRACE="${{ inputs.use_ptrace }}";  F_UNICODE="${{ inputs.use_unicode }}"
             F_PERF="${{ inputs.use_perf }}"; F_MISC="${{ inputs.use_misc }}"
+            F_UNISOC="${{ inputs.use_unisoc_opt }}"; F_BORE="${{ inputs.use_bore }}"
+            F_BBRV3="${{ inputs.use_bbrv3 }}";    F_RELAXKMI="${{ inputs.relax_kmi }}"
           fi
 
           FEATURES=""
@@ -570,6 +589,10 @@ jobs:
           [ "$F_UNICODE" = "true" ] && FEATURES="${FEATURES}Unicode+"
           [ "$F_PERF" = "true" ] && FEATURES="${FEATURES}Perf+"
           [ "$F_MISC" = "true" ] && FEATURES="${FEATURES}Misc+"
+          [ "$F_UNISOC" = "true" ] && FEATURES="${FEATURES}UnisocOpt+"
+          [ "$F_BORE" = "true" ] && FEATURES="${FEATURES}BORE+"
+          [ "$F_BBRV3" = "true" ] && FEATURES="${FEATURES}BBRv3+"
+          [ "$F_RELAXKMI" = "true" ] && FEATURES="${FEATURES}RelaxKMI+"
           echo "feature_set=${FEATURES%+}" >> "$GITHUB_OUTPUT"
 
       - name: Clone shared source repos once
@@ -721,6 +744,8 @@ jobs:
       keep_kmi: ${{ inputs.keep_kmi || false }}
       os_patch_level: ${{ inputs.os_patch_level || 'All' }}
       allow_version_mismatch: ${{ inputs.allow_version_mismatch || false }}
+      relax_kmi: ${{ inputs.relax_kmi || false }}
+      lto_mode: ${{ inputs.use_unisoc_opt && 'full' || 'thin' }}
       page_size: ${{ inputs.page_size || '4k' }}
     secrets: inherit
 
@@ -751,6 +776,8 @@ jobs:
       keep_kmi: ${{ inputs.keep_kmi || false }}
       os_patch_level: ${{ inputs.os_patch_level || 'All' }}
       allow_version_mismatch: ${{ inputs.allow_version_mismatch || false }}
+      relax_kmi: ${{ inputs.relax_kmi || false }}
+      lto_mode: ${{ inputs.use_unisoc_opt && 'full' || 'thin' }}
       page_size: ${{ inputs.page_size || '4k' }}
     secrets: inherit
 
@@ -781,6 +808,8 @@ jobs:
       keep_kmi: ${{ inputs.keep_kmi || false }}
       os_patch_level: ${{ inputs.os_patch_level || 'All' }}
       allow_version_mismatch: ${{ inputs.allow_version_mismatch || false }}
+      relax_kmi: ${{ inputs.relax_kmi || false }}
+      lto_mode: ${{ inputs.use_unisoc_opt && 'full' || 'thin' }}
       page_size: ${{ inputs.page_size || '4k' }}
     secrets: inherit
 
@@ -811,6 +840,8 @@ jobs:
       keep_kmi: ${{ inputs.keep_kmi || false }}
       os_patch_level: ${{ inputs.os_patch_level || 'All' }}
       allow_version_mismatch: ${{ inputs.allow_version_mismatch || false }}
+      relax_kmi: ${{ inputs.relax_kmi || false }}
+      lto_mode: ${{ inputs.use_unisoc_opt && 'full' || 'thin' }}
       page_size: ${{ inputs.page_size || '4k' }}
     secrets: inherit
 
@@ -841,6 +872,8 @@ jobs:
       keep_kmi: ${{ inputs.keep_kmi || false }}
       os_patch_level: ${{ inputs.os_patch_level || 'All' }}
       allow_version_mismatch: ${{ inputs.allow_version_mismatch || false }}
+      relax_kmi: ${{ inputs.relax_kmi || false }}
+      lto_mode: ${{ inputs.use_unisoc_opt && 'full' || 'thin' }}
       page_size: ${{ inputs.page_size || '4k' }}
     secrets: inherit
 
@@ -871,6 +904,8 @@ jobs:
       keep_kmi: ${{ inputs.keep_kmi || false }}
       os_patch_level: ${{ inputs.os_patch_level || 'All' }}
       allow_version_mismatch: ${{ inputs.allow_version_mismatch || false }}
+      relax_kmi: ${{ inputs.relax_kmi || false }}
+      lto_mode: ${{ inputs.use_unisoc_opt && 'full' || 'thin' }}
       page_size: ${{ inputs.page_size || '4k' }}
     secrets: inherit
 
@@ -901,6 +936,8 @@ jobs:
       keep_kmi: ${{ inputs.keep_kmi || false }}
       os_patch_level: ${{ inputs.os_patch_level || 'All' }}
       allow_version_mismatch: ${{ inputs.allow_version_mismatch || false }}
+      relax_kmi: ${{ inputs.relax_kmi || false }}
+      lto_mode: ${{ inputs.use_unisoc_opt && 'full' || 'thin' }}
       page_size: ${{ inputs.page_size || '4k' }}
     secrets: inherit
 
@@ -936,6 +973,8 @@ jobs:
       keep_kmi: ${{ inputs.keep_kmi || false }}
       os_patch_level: ${{ inputs.os_patch_level || 'All' }}
       allow_version_mismatch: ${{ inputs.allow_version_mismatch || false }}
+      relax_kmi: ${{ inputs.relax_kmi || false }}
+      lto_mode: ${{ inputs.use_unisoc_opt && 'full' || 'thin' }}
       page_size: ${{ inputs.page_size || '4k' }}
     secrets: inherit
 
@@ -1891,6 +1930,10 @@ jobs:
           # list it so users know it is off and where to ask.
           USE_BPF: 'true'
           USE_PERF: ${{ inputs.use_perf || false }}
+          USE_UNISOC_OPT: ${{ inputs.use_unisoc_opt || false }}
+          USE_BORE: ${{ inputs.use_bore || false }}
+          USE_BBRV3: ${{ inputs.use_bbrv3 || false }}
+          USE_RELAX_KMI: ${{ inputs.relax_kmi || false }}
           USE_USBA: ${{ contains(needs.resolve-sources.outputs.feature_set, 'USBA') }}
           USBA_COMMIT: ${{ needs.resolve-sources.outputs.usba_commit }}
           PAGE_SIZE: ${{ inputs.page_size || '4k' }}

@@ -71,6 +71,16 @@ on:
         required: false
         type: boolean
         default: false
+      relax_kmi:
+        description: "Relax KMI symbol trimming and unsigned-module import restrictions"
+        required: false
+        type: boolean
+        default: false
+      lto_mode:
+        description: "Clang LTO mode: thin (default) or full"
+        required: false
+        type: string
+        default: "thin"
       os_patch_level:
         description: "Optional filter: patch date (YYYY-MM), kernel sublevel, lts (LTS branch), or all"
         required: false
@@ -341,6 +351,8 @@ jobs:
       brand_name: ${{ inputs.brand_name }}
       keep_kmi: ${{ inputs.keep_kmi }}
       allow_version_mismatch: ${{ inputs.allow_version_mismatch }}
+      relax_kmi: ${{ inputs.relax_kmi }}
+      lto_mode: ${{ inputs.lto_mode }}
       page_size: ${{ inputs.page_size }}
       stock_config_artifact: stock-configs-${{ needs.generate-matrix.outputs.version_slug }}
     secrets: inherit

@@ -1,0 +1,88 @@
+name: 'Apply Unisoc GKI 5.15 Optimizations'
+description: 'Apply KMI/ABI-safe Balanced+Gaming optimizations for Unisoc GKI 5.15 (MGLRU, ZRAM, ARM64 SIMD, F2FS, DSU/EAS, s2idle)'
+
+inputs:
+  version:
+    description: 'Kernel config version (e.g., android13-5.15)'
+    required: true
+    type: string
+  kernel_version:
+    description: 'Kernel version (e.g., 5.15)'
+    required: true
+    type: string
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Apply Unisoc Source & ARM64 Assembly Optimizations
+      shell: bash
+      working-directory: ${{ github.workspace }}/kernel/common
+      run: |
+        set -euo pipefail
+        KVER="${{ inputs.kernel_version }}"
+        KP="${{ github.workspace }}/kernel_patches/common"
+
+        # 1. Apply ABI-neutral C/header tunings (MGLRU+ZRAM VM, EAS/DSU, F2FS, s2idle/PM, Net)
+        python3 "${{ github.workspace }}/.github/scripts/apply_unisoc_515_tunings.py" "$PWD"
+
+        # 2. ARM64 SIMD 64-byte memcmp (ARM Limited optimized-routines, +25-50% throughput)
+        if [ -f "$KP/optimise_memcmp.patch" ] && [ -f "arch/arm64/lib/memcmp.S" ]; then
+          if grep -q 'SYM_FUNC_START(__pi_memcmp)' arch/arm64/lib/memcmp.S; then
+            if patch -p1 --forward --dry-run < "$KP/optimise_memcmp.patch" >/dev/null 2>&1; then
+              patch -p1 --forward --no-backup-if-mismatch < "$KP/optimise_memcmp.patch"
+              echo "  [+]    ARM64 SIMD memcmp applied (__pi_memcmp form)"
+            fi
+          elif grep -q 'SYM_FUNC_START_WEAK_PI(memcmp)' arch/arm64/lib/memcmp.S; then
+            if sed -e 's/SYM_FUNC_START(__pi_memcmp)/SYM_FUNC_START_WEAK_PI(memcmp)/' \
+                   -e 's/SYM_FUNC_END(__pi_memcmp)/SYM_FUNC_END_PI(memcmp)/' \
+                   -e 's/SYM_FUNC_ALIAS_WEAK(memcmp, __pi_memcmp)/EXPORT_SYMBOL_NOKASAN(memcmp)/' \
+                   "$KP/optimise_memcmp.patch" | patch -p1 --forward --dry-run >/dev/null 2>&1; then
+              sed -e 's/SYM_FUNC_START(__pi_memcmp)/SYM_FUNC_START_WEAK_PI(memcmp)/' \
+                  -e 's/SYM_FUNC_END(__pi_memcmp)/SYM_FUNC_END_PI(memcmp)/' \
+                  -e 's/SYM_FUNC_ALIAS_WEAK(memcmp, __pi_memcmp)/EXPORT_SYMBOL_NOKASAN(memcmp)/' \
+                  "$KP/optimise_memcmp.patch" | patch -p1 --forward --no-backup-if-mismatch
+              echo "  [+]    ARM64 SIMD memcmp applied (5.15 WEAK_PI form)"
+            fi
+          fi
+        fi
+
+        # 3. ARM64 16-byte loop alignment for clear_page()
+        if [ -f "$KP/clear_page_16bytes_align.patch" ] && [ -f "arch/arm64/lib/clear_page.S" ]; then
+          if grep -q 'SYM_FUNC_START_PI(clear_page)' arch/arm64/lib/clear_page.S; then
+            if patch -p1 --forward --dry-run < "$KP/clear_page_16bytes_align.patch" >/dev/null 2>&1; then
+              patch -p1 --forward --no-backup-if-mismatch < "$KP/clear_page_16bytes_align.patch"
+              echo "  [+]    ARM64 clear_page() 16-byte alignment applied"
+            fi
+          elif grep -q 'SYM_FUNC_START_PI(__pi_clear_page)' arch/arm64/lib/clear_page.S; then
+            if sed -e 's/SYM_FUNC_START_PI(clear_page)/SYM_FUNC_START_PI(__pi_clear_page)/' \
+                   "$KP/clear_page_16bytes_align.patch" | patch -p1 -F3 --forward --dry-run >/dev/null 2>&1; then
+              sed -e 's/SYM_FUNC_START_PI(clear_page)/SYM_FUNC_START_PI(__pi_clear_page)/' \
+                  "$KP/clear_page_16bytes_align.patch" | patch -p1 -F3 --forward --no-backup-if-mismatch
+              echo "  [+]    ARM64 __pi_clear_page() 16-byte alignment applied"
+            fi
+          fi
+        fi
+
+        # 4. ARM64 L1 cacheline streaming prefetch in copy_template.S (5.15 LPDDR4X throughput)
+        if [ -f "$KP/mem_opt_prefetch.patch" ] && [ -f "arch/arm64/lib/copy_template.S" ]; then
+          if patch -p1 --forward --dry-run < "$KP/mem_opt_prefetch.patch" >/dev/null 2>&1; then
+            patch -p1 --forward --no-backup-if-mismatch < "$KP/mem_opt_prefetch.patch"
+            echo "  [+]    ARM64 copy_template.S L1 prefetch applied"
+          fi
+        fi
+
+        # Fail loud if any assembly hunk left a .rej file
+        REJ="$(find arch/arm64/lib -name '*.rej' -print -quit 2>/dev/null || true)"
+        if [ -n "$REJ" ]; then
+          echo "ERROR: Unisoc ARM64 assembly optimization left reject: $REJ" >&2
+          exit 1
+        fi
+
+    - name: Append Unisoc GKI 5.15 Kconfig Fragment
+      shell: bash
+      working-directory: ${{ github.workspace }}/kernel/common
+      run: |
+        set -euo pipefail
+        python3 "${{ github.workspace }}/.github/scripts/append_fragment.py" \
+          "${{ github.action_path }}/unisoc-515.fragment" \
+          --dest wild_defconfig.fragment --label unisoc-515-opt

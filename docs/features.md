@@ -82,8 +82,12 @@ Kernel-based su and root access management for Android.
 
 | Feature | Description | Source |
 |---------|-------------|--------|
+| Unisoc GKI 5.15 Suite (`use_unisoc_opt`) | Balanced Daily + Gaming optimizations for Unisoc `android13-5.15` (MGLRU default-on, single-page ZRAM fault-in, ARM64 SIMD `memcmp` & aligned `clear_page`, F2FS frame-budget tuning, EAS/DSU scheduling, `s2idle` power fixes, and Full LTO). | [docs/unisoc-gki-5.15.md](unisoc-gki-5.15.md) |
+| BORE Scheduler (`use_bore`) | Burst-Oriented Response Enhancer v5.1.0 relocated into `ANDROID_KABI_USE` slots for zero KMI CRC drift (`5.10`/`5.15`/`6.1`). | [firelzrd/bore-scheduler](https://github.com/firelzrd/bore-scheduler) |
+| BBRv3 (`use_bbrv3`) | Google TCP BBRv3 + PLB congestion control (`bbr3` set as default when enabled, KABI-guarded). | `.github/actions/bbrv3` |
+| Relax KMI (`relax_kmi`) | Disables non-listed symbol trimming and unsigned-module import blocks for OEM/Unisoc `.ko` vendor drivers while keeping `MODVERSIONS` CRC checks active. | `.github/actions/relax-kmi` |
 | NTSync | High-performance synchronization primitives compatible with Windows NT kernel API. | [WildKernels/kernel_patches](https://github.com/WildKernels/kernel_patches/tree/main/common/ntsync) |
-| Performance Tuning | Kernel configuration and tuning options | [WildKernels/kernel_patches](https://github.com/WildKernels/kernel_patches/tree/main/common) |
+| Performance Tuning (`use_perf`) | Generic kernel configuration and tuning options | [WildKernels/kernel_patches](https://github.com/WildKernels/kernel_patches/tree/main/common) |
 
 ---
 

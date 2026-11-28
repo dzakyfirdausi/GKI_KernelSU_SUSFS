@@ -17,7 +17,16 @@ runs:
         MIN_VERSION="5.16"
 
         patch -p1 --forward < "${{ github.workspace }}/kernel_patches/common/optimized_mem_operations.patch"
-        patch -p1 --forward < "${{ github.workspace }}/kernel_patches/common/file_struct_8bytes_align.patch"
+        # Guard struct file alignment change under __GENKSYMS__ so GKI symbol CRCs never drift
+        python3 - include/linux/fs.h <<'PYEOF'
+        import sys
+        p = sys.argv[1]
+        s = open(p, encoding="utf-8", errors="surrogateescape").read()
+        old = "} __randomize_layout\n  __attribute__((aligned(4)));"
+        new = "} __randomize_layout\n#ifndef __GENKSYMS__\n  __attribute__((aligned(8)));\n#else\n  __attribute__((aligned(4)));\n#endif"
+        if old in s:
+            open(p, "w", encoding="utf-8", errors="surrogateescape").write(s.replace(old, new, 1))
+        PYEOF
         patch -p1 --forward < "${{ github.workspace }}/kernel_patches/common/reduce_cache_pressure.patch"
 
         patch -p1 --forward < "${{ github.workspace }}/kernel_patches/common/mem_opt_prefetch.patch"
@@ -30,9 +39,7 @@ runs:
           echo "Optimised memcmp patch not found!"
         fi
         patch -p1 --forward < "${{ github.workspace }}/kernel_patches/common/minimise_wakeup_time.patch"
-        patch -p1 --forward < "${{ github.workspace }}/kernel_patches/common/int_sqrt.patch"
         patch -p1 --forward < "${{ github.workspace }}/kernel_patches/common/reduce_gc_thread_sleep_time.patch"
-        patch -p1 --forward < "${{ github.workspace }}/kernel_patches/common/add_timeout_wakelocks_globally.patch"
         patch -p1 --forward < "${{ github.workspace }}/kernel_patches/common/f2fs_reduce_congestion.patch"
         patch -p1 --forward < "${{ github.workspace }}/kernel_patches/common/reduce_freeze_timeout.patch"
 

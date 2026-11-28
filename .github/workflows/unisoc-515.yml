@@ -1,0 +1,352 @@
+name: Build Unisoc GKI 5.15 (Preset)
+
+permissions:
+  contents: write
+  actions: write
+
+on:
+  workflow_dispatch:
+    inputs:
+      os_patch_level:
+        description: "Patch date (e.g. 2026-09), kernel sublevel (e.g. 211), or lts"
+        required: true
+        type: string
+        default: lts
+      root_flavor:
+        description: "Root Flavor"
+        type: choice
+        options:
+          - KernelSU-Next
+          - KernelSU
+          - BakaSU
+          - SukiSU-Ultra
+          - FinaSU
+          - KowSU
+          - No Root
+        default: KernelSU-Next
+      brand_name:
+        description: "Kernel Branding (empty = stock version string)"
+        type: string
+        default: Unisoc
+      keep_kmi:
+        description: "Keep stock KMI generation suffix (-8) in uname -r (recommended for Unisoc)"
+        type: boolean
+        default: true
+      lto_mode:
+        description: "Clang LTO Mode (full = max runtime IPC & smaller Image, thin = faster CI)"
+        type: choice
+        options:
+          - full
+          - thin
+        default: full
+      use_unisoc_opt:
+        description: "Unisoc 5.15 Balanced+Gaming Suite (MGLRU on, ZRAM, ARM64 SIMD, F2FS, DSU/EAS, s2idle)"
+        type: boolean
+        default: true
+      use_bore:
+        description: "BORE CPU Scheduler v5.1.0 (KMI-safe kABI slot relocation)"
+        type: boolean
+        default: true
+      use_bbrv3:
+        description: "BBRv3 TCP Congestion Control (KABI-safe + default bbr3)"
+        type: boolean
+        default: true
+      relax_kmi:
+        description: "Relax KMI symbol trimming/protection for Unisoc vendor .ko modules (MODVERSIONS intact)"
+        type: boolean
+        default: true
+      allow_version_mismatch:
+        description: "Bypass vermagic/CRC check (ONLY enable as last resort if vendor modules mismatch)"
+        type: boolean
+        default: false
+      commit_mode:
+        description: "Component commit mode (verified = audited pins, latest = branch tips)"
+        type: choice
+        options:
+          - verified
+          - latest
+        default: verified
+      use_susfs:
+        description: "SUSFS Root Hiding"
+        type: boolean
+        default: true
+      use_nomount:
+        description: "NoMount Metamodule"
+        type: boolean
+        default: true
+      use_bbg:
+        description: "Baseband Guard (protect modem/NVRAM/cali partitions)"
+        type: boolean
+        default: true
+      use_net:
+        description: "Networking Stack (WireGuard, IPSet, CAKE/FQ, CIFS)"
+        type: boolean
+        default: true
+      use_ntsync:
+        description: "NTSync (Winlator / Proton / Wine gaming sync primitive)"
+        type: boolean
+        default: true
+      use_ds:
+        description: "DroidSpaces Container Runtime (disable for leaner daily/gaming Image)"
+        type: boolean
+        default: false
+      use_usba:
+        description: "USB Arsenal Gadget Patches (disable if not needed)"
+        type: boolean
+        default: false
+      use_ptrace:
+        description: "Ptrace Leak Fix"
+        type: boolean
+        default: true
+      use_unicode:
+        description: "Unicode Path Traversal Fix"
+        type: boolean
+        default: true
+      use_misc:
+        description: "Misc Baseline (OVERLAY_FS, TMPFS_XATTR/POSIX_ACL, KALLSYMS_ALL)"
+        type: boolean
+        default: true
+
+jobs:
+  resolve-unisoc:
+    runs-on: ubuntu-latest
+    outputs:
+      nomount_commit: ${{ steps.resolve.outputs.nomount_commit }}
+      kernelsu_commit: ${{ steps.resolve.outputs.kernelsu_commit }}
+      next_base_commit: ${{ steps.resolve.outputs.next_base_commit }}
+      root_flavor: ${{ steps.resolve.outputs.root_flavor }}
+      variant: ${{ steps.resolve.outputs.variant }}
+      root_commit: ${{ steps.resolve.outputs.root_commit }}
+      root_matrix: ${{ steps.resolve.outputs.root_matrix }}
+      susfs_commit: ${{ steps.resolve.outputs.susfs_commit }}
+      kernel_patches_commit: ${{ steps.resolve.outputs.kernel_patches_commit }}
+      anykernel3_commit: ${{ steps.resolve.outputs.anykernel3_commit }}
+      droidspaces_commit: ${{ steps.resolve.outputs.droidspaces_commit }}
+      feature_set: ${{ steps.features.outputs.feature_set }}
+      manager_list: ${{ steps.manager.outputs.manager_list }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve component commits for android13-5.15
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          COMMIT_MODE="${{ inputs.commit_mode || 'verified' }}"
+
+          retry() {
+            local n=0
+            until [ "$n" -ge 5 ]; do
+              "$@" && return 0
+              n=$((n+1))
+              sleep 5
+            done
+            return 1
+          }
+
+          resolve_sha() {
+            retry git ls-remote "$1" "$2" | awk '{print $1; exit}'
+          }
+
+          emit() {
+            if [ -z "$2" ] || ! [[ "$2" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "Failed to resolve $1 (got: ${2:-empty})" >&2
+              exit 1
+            fi
+            echo "$1=$2" >> "$GITHUB_OUTPUT"
+          }
+
+          pick() {
+            local pinned="$1" repo="$2" ref="$3"
+            if [ "$COMMIT_MODE" = "verified" ] && [ -n "$pinned" ]; then
+              echo "$pinned"
+            else
+              resolve_sha "$repo" "$ref"
+            fi
+          }
+
+          PIN_KERNELSU="64833c005eca6a8dc3d73ec2d37d84c37e0d9ad2"
+          PIN_BAKASU="7b65bde0710b5e7c6f755545cb15a4abd417f3a8"
+          PIN_SUKISU_ULTRA="4bec532dd447e2852aa8932afa768255350c103a"
+          PIN_FINASU="06d71e8a08bb8789563e390ab1e9e6cc78ed1af2"
+          PIN_SUSFS_13_5_15="c1d1da42b74771944207ec45aaceff9c57e84985"
+
+          emit nomount_commit "$(resolve_sha https://github.com/maxsteeel/nomount.git refs/heads/dev)"
+          emit kernelsu_commit "$(resolve_sha https://github.com/KernelSU-Next/KernelSU-Next.git refs/heads/dev)"
+          emit susfs_commit "$(pick "$PIN_SUSFS_13_5_15" https://gitlab.com/simonpunk/susfs4ksu.git refs/heads/gki-android13-5.15)"
+          emit kernel_patches_commit "$(resolve_sha https://github.com/WildKernels/kernel_patches.git refs/heads/main)"
+          emit anykernel3_commit "$(resolve_sha https://github.com/WildKernels/AnyKernel3.git refs/heads/gki-2.0)"
+          emit droidspaces_commit "$(resolve_sha https://github.com/ravindu644/Droidspaces-OSS.git refs/heads/main)"
+
+          USE_SUSFS="${{ inputs.use_susfs }}"
+          if [ "$USE_SUSFS" = "true" ]; then
+            KERNELSU_COMMIT="$(pick "$PIN_KERNELSU" https://github.com/tiann/KernelSU.git refs/heads/main)"
+            BAKASU_COMMIT="$(pick "$PIN_BAKASU" https://github.com/Baka-SU/BakaSU.git refs/heads/main)"
+            SUKISU_ULTRA_COMMIT="$(pick "$PIN_SUKISU_ULTRA" https://github.com/SukiSU-Ultra/SukiSU-Ultra.git refs/heads/builtin)"
+            FINASU_COMMIT="$(pick "$PIN_FINASU" https://github.com/LyraVoid/FinaSU.git refs/heads/master)"
+            NEXT_COMMIT="$(resolve_sha https://github.com/pershoot/KernelSU-Next.git refs/heads/dev-susfs)"
+          else
+            KERNELSU_COMMIT="$(resolve_sha https://github.com/tiann/KernelSU.git refs/heads/main)"
+            BAKASU_COMMIT="$(resolve_sha https://github.com/Baka-SU/BakaSU.git refs/heads/main)"
+            SUKISU_ULTRA_COMMIT="$(resolve_sha https://github.com/SukiSU-Ultra/SukiSU-Ultra.git refs/heads/main)"
+            FINASU_COMMIT="$(resolve_sha https://github.com/LyraVoid/FinaSU.git refs/heads/master)"
+            NEXT_COMMIT="$(resolve_sha https://github.com/KernelSU-Next/KernelSU-Next.git refs/heads/dev)"
+          fi
+          KOWSU_COMMIT="$(resolve_sha https://github.com/KOWX712/KernelSU.git refs/heads/master)"
+
+          NEXT_BASE="$NEXT_COMMIT"
+          if [ "$USE_SUSFS" = "true" ]; then
+            for cmp_url in \
+              "https://api.github.com/repos/pershoot/KernelSU-Next/compare/dev...dev-susfs" \
+              "https://api.github.com/repos/KernelSU-Next/KernelSU-Next/compare/dev...pershoot:dev-susfs"; do
+              CAND="$(curl -fsSL --max-time 30 --retry 3 \
+                -H "Authorization: Bearer ${{ github.token }}" \
+                -H "Accept: application/vnd.github+json" \
+                "$cmp_url" 2>/dev/null | jq -r '.merge_base_commit.sha // empty' 2>/dev/null || true)"
+              if [[ "${CAND:-}" =~ ^[0-9a-f]{40}$ ]]; then
+                NEXT_BASE="$CAND"
+                break
+              fi
+            done
+          fi
+          emit next_base_commit "$NEXT_BASE"
+
+          mk_entry() {
+            printf '[{"root_flavor":"%s","variant":"%s","root_commit":"%s","produce":true}]' "$1" "$2" "$3"
+          }
+
+          case "${{ inputs.root_flavor }}" in
+            KernelSU-Next)
+              FLAVOR="next"; VARIANT="KernelSU-Next"; RCOMMIT="$NEXT_COMMIT" ;;
+            KernelSU)
+              FLAVOR="kernelsu"; VARIANT="KernelSU"; RCOMMIT="$KERNELSU_COMMIT" ;;
+            BakaSU)
+              FLAVOR="bakasu"; VARIANT="BakaSU"; RCOMMIT="$BAKASU_COMMIT" ;;
+            SukiSU-Ultra)
+              FLAVOR="sukisu-ultra"; VARIANT="SukiSU-Ultra"; RCOMMIT="$SUKISU_ULTRA_COMMIT" ;;
+            FinaSU)
+              [ "$USE_SUSFS" = "true" ] || { echo "ERROR: FinaSU requires SUSFS on." >&2; exit 1; }
+              FLAVOR="finasu"; VARIANT="FinaSU"; RCOMMIT="$FINASU_COMMIT" ;;
+            KowSU)
+              [ "$USE_SUSFS" = "false" ] || { echo "ERROR: KowSU requires SUSFS off." >&2; exit 1; }
+              FLAVOR="kowsu"; VARIANT="KowSU"; RCOMMIT="$KOWSU_COMMIT" ;;
+            "No Root")
+              FLAVOR="none"; VARIANT="NoRoot"; RCOMMIT="" ;;
+            *)
+              echo "ERROR: unknown root_flavor '${{ inputs.root_flavor }}'" >&2; exit 1 ;;
+          esac
+
+          echo "root_flavor=$FLAVOR" >> "$GITHUB_OUTPUT"
+          echo "variant=$VARIANT" >> "$GITHUB_OUTPUT"
+          echo "root_commit=$RCOMMIT" >> "$GITHUB_OUTPUT"
+          echo "root_matrix=$(mk_entry "$FLAVOR" "$VARIANT" "$RCOMMIT")" >> "$GITHUB_OUTPUT"
+          echo "finasu_commit=$FINASU_COMMIT" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve matching manager APK
+        id: manager
+        uses: ./.github/actions/resolve-managers
+        with:
+          root_flavor: ${{ inputs.root_flavor }}
+          all_flavors: next,kernelsu,bakasu
+          allow_fallback: 'true'
+          root_matrix: ${{ steps.resolve.outputs.root_matrix }}
+          next_commit: ${{ steps.resolve.outputs.next_base_commit }}
+          finasu_commit: ${{ steps.resolve.outputs.finasu_commit }}
+
+      - name: Compose feature set
+        id: features
+        shell: bash
+        run: |
+          set -euo pipefail
+          FEATURES=""
+          [ "${{ inputs.use_susfs }}" = "true" ] && FEATURES="${FEATURES}SUSFS+"
+          [ "${{ inputs.use_nomount }}" = "true" ] && FEATURES="${FEATURES}NoMount+"
+          [ "${{ inputs.use_bbg }}" = "true" ] && FEATURES="${FEATURES}BBG+"
+          [ "${{ inputs.use_net }}" = "true" ] && FEATURES="${FEATURES}NET+"
+          [ "${{ inputs.use_ds }}" = "true" ] && FEATURES="${FEATURES}DS+"
+          [ "${{ inputs.use_usba }}" = "true" ] && FEATURES="${FEATURES}USBA+"
+          [ "${{ inputs.use_ntsync }}" = "true" ] && FEATURES="${FEATURES}NTSync+"
+          [ "${{ inputs.use_ptrace }}" = "true" ] && FEATURES="${FEATURES}Ptrace+"
+          [ "${{ inputs.use_unicode }}" = "true" ] && FEATURES="${FEATURES}Unicode+"
+          [ "${{ inputs.use_misc }}" = "true" ] && FEATURES="${FEATURES}Misc+"
+          [ "${{ inputs.use_unisoc_opt }}" = "true" ] && FEATURES="${FEATURES}UnisocOpt+"
+          [ "${{ inputs.use_bore }}" = "true" ] && FEATURES="${FEATURES}BORE+"
+          [ "${{ inputs.use_bbrv3 }}" = "true" ] && FEATURES="${FEATURES}BBRv3+"
+          [ "${{ inputs.relax_kmi }}" = "true" ] && FEATURES="${FEATURES}RelaxKMI+"
+          echo "feature_set=${FEATURES%+}" >> "$GITHUB_OUTPUT"
+
+  publish-manager-apk:
+    needs: resolve-unisoc
+    if: needs.resolve-unisoc.outputs.manager_list != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download manager APK
+        uses: ./.github/actions/list-manager-apks
+        with:
+          manager_list: ${{ needs.resolve-unisoc.outputs.manager_list }}
+      - name: Upload manager APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: manager-apks
+          path: manager_apks/
+          if-no-files-found: warn
+
+  build-nomount-module:
+    needs: resolve-unisoc
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        if: inputs.use_nomount
+      - name: Build NoMount metamodule
+        if: inputs.use_nomount
+        id: buildmod
+        uses: ./.github/actions/nomount-metamodule
+        with:
+          commit: ${{ needs.resolve-unisoc.outputs.nomount_commit }}
+      - name: Name NoMount artifact
+        if: inputs.use_nomount
+        id: nmname
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="${{ steps.buildmod.outputs.module_dir }}"
+          ver="$(awk -F= '/^version=/{print $2; exit}' "$dir/module.prop" 2>/dev/null || true)"
+          ver="${ver:-unknown}"; ver="${ver// /_}"; ver="${ver//\//_}"
+          sha="${{ needs.resolve-unisoc.outputs.nomount_commit }}"
+          echo "name=NoMount-Metamodule-${ver}-${sha:0:7}" >> "$GITHUB_OUTPUT"
+      - name: Upload NoMount metamodule
+        if: inputs.use_nomount
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.nmname.outputs.name }}
+          path: ${{ steps.buildmod.outputs.module_dir }}
+          if-no-files-found: error
+          compression-level: 0
+
+  build-unisoc-android13-5-15:
+    needs:
+      - resolve-unisoc
+      - build-nomount-module
+    uses: ./.github/workflows/prepare.yml
+    with:
+      config_file: .github/config/android13-5.15.json
+      feature_set: ${{ needs.resolve-unisoc.outputs.feature_set }}
+      susfs_commit: ${{ needs.resolve-unisoc.outputs.susfs_commit }}
+      nomount_commit: ${{ needs.resolve-unisoc.outputs.nomount_commit }}
+      kernel_patches_commit: ${{ needs.resolve-unisoc.outputs.kernel_patches_commit }}
+      root_flavor: ${{ needs.resolve-unisoc.outputs.root_flavor }}
+      produce_stock_configs: true
+      root_commit: ${{ needs.resolve-unisoc.outputs.root_commit }}
+      variant: ${{ needs.resolve-unisoc.outputs.variant }}
+      ksu_branch: ${{ needs.resolve-unisoc.outputs.kernelsu_commit }}
+      anykernel3_commit: ${{ needs.resolve-unisoc.outputs.anykernel3_commit }}
+      droidspaces_commit: ${{ needs.resolve-unisoc.outputs.droidspaces_commit }}
+      brand_name: ${{ inputs.brand_name }}
+      keep_kmi: ${{ inputs.keep_kmi || false }}
+      os_patch_level: ${{ inputs.os_patch_level || 'lts' }}
+      allow_version_mismatch: ${{ inputs.allow_version_mismatch || false }}
+      relax_kmi: ${{ inputs.relax_kmi || false }}
+      lto_mode: ${{ inputs.lto_mode || 'full' }}
+      page_size: 4k
+    secrets: inherit

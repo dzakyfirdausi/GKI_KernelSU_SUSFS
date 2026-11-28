@@ -14,6 +14,11 @@ inputs:
     required: false
     type: boolean
     default: false
+  lto_mode:
+    description: 'Clang LTO mode: thin (default, fast CI) or full (whole-program optimization)'
+    required: false
+    type: string
+    default: 'thin'
 runs:
   using: composite
   steps:
@@ -61,6 +66,12 @@ runs:
         # POST_DEFCONFIG_CMDS it sets is what merges our config into .config.
         cp "${{ github.workspace }}/.github/actions/build-kernel/legacy-fragment.config" legacy-fragment.config
         export BUILD_CONFIG_FRAGMENTS="legacy-fragment.config"
+        LTO_SETTING="${{ inputs.lto_mode || 'thin' }}"
+        case "$LTO_SETTING" in
+          full|thin|none) ;;
+          *) echo "WARNING: unknown lto_mode '$LTO_SETTING', falling back to thin" >&2; LTO_SETTING="thin" ;;
+        esac
+        echo "[*] Building via build/build.sh with LTO=${LTO_SETTING}"
         BUILD_GKI_ARTIFACTS="" \
         BUILD_GKI_CERTIFICATION_TOOLS=0 \
         BUILD_SYSTEM_DLKM=0 \
@@ -68,7 +79,7 @@ runs:
         SKIP_EXT_MODULES=1 \
         SKIP_CP_KERNEL_HDR=1 \
         OUT_DIR="/home/runner/out" \
-        LTO=thin \
+        LTO="${LTO_SETTING}" \
         BUILD_CONFIG=common/build.config.gki.aarch64 \
         build/build.sh -j"$(nproc)"
 
@@ -98,8 +109,13 @@ runs:
         if [ "${{ inputs.page_size }}" = "16k" ]; then
           PAGE_SIZE_FLAGS+=(--page_size=16k)
         fi
+        LTO_FLAGS=(--config=fast)
+        if [ "${{ inputs.lto_mode }}" = "full" ]; then
+          LTO_FLAGS+=(--lto=full)
+          echo "[*] Building via Kleaf with --lto=full"
+        fi
         tools/bazel build \
-          --config=fast \
+          "${LTO_FLAGS[@]}" \
           "${PAGE_SIZE_FLAGS[@]}" \
           --defconfig_fragment=//common:wild_defconfig.fragment \
           //common:kernel_aarch64

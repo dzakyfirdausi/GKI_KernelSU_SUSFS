@@ -1,0 +1,77 @@
+name: 'Apply BORE Scheduler'
+description: 'Apply KMI-safe BORE (Burst-Oriented Response Enhancer) CPU scheduler for GKI 5.10/5.15/6.1'
+
+inputs:
+  version:
+    description: 'Kernel config family (e.g. android13-5.15)'
+    required: true
+    type: string
+  kernel_version:
+    description: 'Kernel version (e.g. 5.15)'
+    required: true
+    type: string
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Apply BORE Scheduler Patch and Relocate into KABI Slots
+      shell: bash
+      working-directory: ${{ github.workspace }}/kernel/common
+      run: |
+        set -euo pipefail
+        KVER="${{ inputs.kernel_version }}"
+        PATCH=""
+
+        case "$KVER" in
+          5.10|5.15)
+            PATCH="${{ github.action_path }}/patches/0001-linux5.15.y-bore5.1.0.patch"
+            ;;
+          6.1)
+            PATCH="/tmp/0001-linux6.1.y-bore5.1.0.patch"
+            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 30 \
+              "https://raw.githubusercontent.com/firelzrd/bore-scheduler/main/patches/legacy/linux-6.1-bore/0001-linux6.1.y-bore5.1.0.patch" \
+              -o "$PATCH"
+            ;;
+          *)
+            echo "::warning title=BORE scheduler::BORE 5.1.0 KABI slot relocation targets 5.10/5.15/6.1 (got ${KVER}); skipping on ${{ inputs.version }}."
+            exit 0
+            ;;
+        esac
+
+        [ -s "$PATCH" ] || { echo "ERROR: BORE patch missing at $PATCH" >&2; exit 1; }
+
+        echo "[*] Applying BORE 5.1.0 scheduler patch for kernel ${KVER} (${{ inputs.version }})"
+        patch -p1 -F3 --forward --no-backup-if-mismatch < "$PATCH"
+
+        REJ="$(find include init kernel -name '*.rej' -print -quit 2>/dev/null || true)"
+        if [ -n "$REJ" ]; then
+          echo "ERROR: BORE patch left reject file: $REJ" >&2
+          exit 1
+        fi
+
+        # Ensure task_of() forward declaration is in scope above update_burst_score()
+        if ! grep -q 'bore: task_of fwd' kernel/sched/fair.c; then
+          EARLY="$(grep -n '^#include' kernel/sched/fair.c | awk -F: '$1 < 100' | tail -1 | cut -d: -f1)"
+          if [ -n "$EARLY" ]; then
+            sed -i "${EARLY}a\\/* bore: task_of fwd */\\nstatic inline struct task_struct *task_of(struct sched_entity *se);" kernel/sched/fair.c
+          fi
+        fi
+
+        # Ensure C89 declaration-before-statement compliance for 6.1 upstream patch if needed
+        sed -i '/^\tif (!entity_is_task(se)) return;$/{N;N;N;N;s|\tif (!entity_is_task(se)) return;\n\tstruct task_struct \*p = task_of(se);\n\tu8 prio = p->static_prio - MAX_RT_PRIO;\n\tu8 prev_prio = min(39, prio + se->burst_score);|\tstruct task_struct *p;\n\tu8 prio, prev_prio, new_prio;\n\n\tif (!entity_is_task(se)) return;\n\tp = task_of(se);\n\tprio = p->static_prio - MAX_RT_PRIO;\n\tprev_prio = min(39, prio + se->burst_score);|}' kernel/sched/fair.c
+        sed -i 's|^\tu8 new_prio = min(39, prio + se->burst_score);$|\tnew_prio = min(39, prio + se->burst_score);|' kernel/sched/fair.c
+
+        # Adapt to newer 5.10 reweight_task(p, const struct load_weight *) API if present
+        if grep -q 'reweight_task(struct task_struct \*p, const struct load_weight \*lw)' kernel/sched/sched.h; then
+          if ! grep -q 'bore: reweight via load_weight' kernel/sched/fair.c; then
+            sed -i 's|^\t\treweight_task(p, new_prio);$|\t\t{\n\t\t\tstruct load_weight lw;\n\t\t\t/* bore: reweight via load_weight */\n\t\t\tlw.weight = scale_load(sched_prio_to_weight[new_prio]);\n\t\t\tlw.inv_weight = sched_prio_to_wmult[new_prio];\n\t\t\treweight_task(p, \&lw);\n\t\t}|' kernel/sched/fair.c
+          fi
+        fi
+
+        # Relocate BORE burst_* fields into struct sched_entity ANDROID_KABI_USE(1..4)
+        python3 "${{ github.workspace }}/.github/scripts/bore_kabi_515.py" include/linux/sched.h
+
+        # Append CONFIG_SCHED_BORE=y to wild_defconfig.fragment
+        python3 "${{ github.workspace }}/.github/scripts/append_fragment.py" \
+          "${{ github.action_path }}/bore.fragment" \
+          --dest wild_defconfig.fragment --label bore

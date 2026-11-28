@@ -88,8 +88,17 @@ def check_file(path):
         return errors
 
     # PyYAML parses the unquoted key 'on' as boolean True in YAML 1.1.
-    if "on" not in data and True not in data:
+    on_block = data.get("on") if "on" in data else data.get(True)
+    if on_block is None:
         errors.append("missing top-level 'on' trigger key")
+    elif isinstance(on_block, dict):
+        wd = on_block.get("workflow_dispatch")
+        if isinstance(wd, dict) and isinstance(wd.get("inputs"), dict):
+            n_inputs = len(wd["inputs"])
+            if n_inputs > 25:
+                errors.append(
+                    f"workflow_dispatch declares {n_inputs} inputs (GitHub maximum is 25)"
+                )
 
     errors.extend(check_jobs(data))
     return errors

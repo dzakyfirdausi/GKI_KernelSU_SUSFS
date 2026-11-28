@@ -1,0 +1,18 @@
+# Multi-Gen LRU enabled at boot (disabled by default in stock android13-5.15 gki_defconfig).
+# Drastically reduces kswapd CPU overhead on Cortex-A55 cores and improves app retention.
+CONFIG_LRU_GEN=y
+CONFIG_LRU_GEN_ENABLED=y
+
+# Schedule power-efficient kernel workqueues onto idle Cortex-A55 cores instead of waking
+# sleeping big Cortex-A75/A76 cores (0444 read-only module param; only configurable here).
+CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y
+
+# Low-latency cellular/Wi-Fi pacing & congestion baseline for Unisoc 4G/5G modems.
+# (When use_bbrv3=true, the bbrv3 step overrides DEFAULT_TCP_CONG to "bbr3".)
+CONFIG_TCP_CONG_ADVANCED=y
+CONFIG_TCP_CONG_BBR=y
+CONFIG_DEFAULT_BBR=y
+CONFIG_DEFAULT_TCP_CONG="bbr"
+CONFIG_NET_SCH_FQ=y
+CONFIG_NET_SCH_FQ_CODEL=y
+CONFIG_NET_SCH_CAKE=y

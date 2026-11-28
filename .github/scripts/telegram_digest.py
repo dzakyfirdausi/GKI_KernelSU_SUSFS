@@ -474,6 +474,18 @@ def main() -> int:
         if "perf" in feats_on:
             flines2.append("- Performance patches")
             rlines2.append("- **Performance patches**")
+        if "unisocopt" in feats_on:
+            flines2.append("- Unisoc 5.15 Optimization Suite")
+            rlines2.append("- **Unisoc 5.15 Optimization Suite**")
+        if "bore" in feats_on:
+            flines2.append("- BORE CPU Scheduler (KMI-safe)")
+            rlines2.append("- **BORE CPU Scheduler (KMI-safe)**")
+        if "bbrv3" in feats_on:
+            flines2.append("- BBRv3 TCP Congestion Control")
+            rlines2.append("- **BBRv3 TCP Congestion Control**")
+        if "relaxkmi" in feats_on:
+            flines2.append("- Relaxed KMI Symbol Enforcement")
+            rlines2.append("- **Relaxed KMI Symbol Enforcement**")
         feat_text = "\n".join(flines2)
         feat_rich = "\n".join(rlines2)
 

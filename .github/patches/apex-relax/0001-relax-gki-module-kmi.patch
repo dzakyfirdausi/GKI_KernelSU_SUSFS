@@ -1,0 +1,51 @@
+diff --git a/arch/arm64/configs/gki_defconfig b/arch/arm64/configs/gki_defconfig
+index a0a29cf..a411517 100644
+--- a/arch/arm64/configs/gki_defconfig
++++ b/arch/arm64/configs/gki_defconfig
+@@ -102,6 +102,7 @@ CONFIG_MODVERSIONS=y
+ CONFIG_MODULE_SCMVERSION=y
+ CONFIG_MODULE_SIG=y
+ CONFIG_MODULE_SIG_PROTECT=y
++CONFIG_APEX_RELAX_GKI_MODULE_KMI=y
+ CONFIG_MODPROBE_PATH="/system/bin/modprobe"
+ CONFIG_BLK_DEV_ZONED=y
+ CONFIG_BLK_DEV_THROTTLING=y
+diff --git a/kernel/module/Kconfig b/kernel/module/Kconfig
+index ef58284..cb6bec6 100644
+--- a/kernel/module/Kconfig
++++ b/kernel/module/Kconfig
+@@ -242,6 +242,15 @@ config MODULE_SIG_PROTECT
+ 	    exported by the Android GKI modules. Loading will fail and return
+ 	    -EACCES (Permission denied) if symbol access conditions are not met.
+ 
++config APEX_RELAX_GKI_MODULE_KMI
++	bool "Relax GKI symbol protection for unsigned modules"
++	depends on MODULE_SIG_PROTECT
++	help
++	  Let unsigned vendor modules import any exported kernel symbol, not
++	  only symbols listed on the current sublevel's KMI unprotected list,
++	  while keeping MODVERSIONS symbol CRC verification fully intact.
++
+ config MODULE_SIG_ALL
+ 	bool "Automatically sign all modules"
+ 	default y
+diff --git a/kernel/module/gki_module.c b/kernel/module/gki_module.c
+index 65a2883..dd07c7c 100644
+--- a/kernel/module/gki_module.c
++++ b/kernel/module/gki_module.c
+@@ -54,6 +54,9 @@ bool gki_is_module_protected_export(const char *name)
+  */
+ bool gki_is_module_unprotected_symbol(const char *name)
+ {
++#ifdef CONFIG_APEX_RELAX_GKI_MODULE_KMI
++	return true;
++#else
+ 	if (NR_UNPROTECTED_SYMBOLS) {
+ 		return bsearch(name, gki_unprotected_symbols, NR_UNPROTECTED_SYMBOLS,
+ 				MAX_UNPROTECTED_NAME_LEN, cmp_name) != NULL;
+@@ -65,4 +68,5 @@ bool gki_is_module_unprotected_symbol(const char *name)
+ 		 */
+ 		return true;
+ 	}
++#endif
+ }
